@@ -69,7 +69,7 @@ hp.Value(80);  // C#: hp.Value = 80
 include(FetchContent)
 FetchContent_Declare(R3Cpp
     GIT_REPOSITORY https://github.com/jungminna03/R3Cpp.git
-    GIT_TAG        v0.1.1)
+    GIT_TAG        v0.1.2)
 FetchContent_MakeAvailable(R3Cpp)
 target_link_libraries(YourGame PRIVATE R3Cpp::R3Cpp)
 ```

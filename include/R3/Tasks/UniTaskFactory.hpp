@@ -2,6 +2,7 @@
 // Copyright (c) 2024 Cysharp, Inc. / Copyright (c) 2026 jungminna03. MIT License.
 #pragma once
 
+#include <array>
 #include <tuple>
 #include "R3/Tasks/UniTask.hpp"
 
@@ -185,21 +186,28 @@ namespace R3
 		auto core = Detail::MakeShared<UniTaskCore<void>>();
 		auto state = Detail::MakeShared<DelayState>();
 		std::weak_ptr<DelayState> weakState = state;
-		state->timer = timeProvider->CreateTimer([core, weakState] {
+		std::weak_ptr<UniTaskCore<void>> weakCore = core; // the timer must not own the task (that would be a cycle)
+		state->timer = timeProvider->CreateTimer([weakCore, weakState] {
 			if (auto s = weakState.lock())
 			{
 				s->Release();
 			}
-			core->TrySetResult();
+			if (auto c = weakCore.lock())
+			{
+				c->TrySetResult();
+			}
 		}, delay, InfiniteTimeSpan);
 		if (cancellationToken.CanBeCanceled())
 		{
-			state->registration = cancellationToken.Register([core, weakState] {
+			state->registration = cancellationToken.Register([weakCore, weakState] {
 				if (auto s = weakState.lock())
 				{
 					s->Release();
 				}
-				core->TrySetCanceled();
+				if (auto c = weakCore.lock())
+				{
+					c->TrySetCanceled();
+				}
 			});
 		}
 		// The task keeps the timer state alive until it completes.
@@ -238,86 +246,132 @@ namespace R3
 		return UniTask<void>{ core };
 	}
 
-	// ---- WhenAll ----
+	// ---- WhenAll / WhenAny ----
+	// A continuation is stored inside the task it waits for. It must never hold that task strongly (or a list of tasks that
+	// contains it): a task that never completes would keep itself alive forever. So each continuation only reads its source
+	// while the source is invoking it, and results are copied into a separate state.
+
+	namespace Detail
+	{
+		// Calls onCompleted(index, sourceCore) when each task completes (right away for already-completed / default tasks).
+		template <class V, class OnCompleted>
+		void ForEachCompletion(const std::vector<UniTask<V>>& tasks, OnCompleted onCompleted)
+		{
+			for (std::size_t i = 0; i < tasks.size(); ++i)
+			{
+				if (const auto& core = tasks[i].GetCore())
+				{
+					UniTaskCore<V>* source = core.get(); // valid while the source invokes its continuations
+					core->AddContinuation([onCompleted, i, source] { onCompleted(i, source); });
+				}
+				else
+				{
+					onCompleted(i, static_cast<UniTaskCore<V>*>(nullptr));
+				}
+			}
+		}
+
+		// Reads a completed source (nullptr = a default UniTask: completed with V{}). Returns the error, if any.
+		template <class V>
+		std::exception_ptr ReadInto(UniTaskCore<V>* source, std::optional<TaskStorage<V>>& slot)
+		{
+			try
+			{
+				if constexpr (std::is_void_v<V>)
+				{
+					if (source)
+					{
+						source->GetResult();
+					}
+					slot.emplace();
+				}
+				else
+				{
+					slot.emplace(source ? source->GetResult() : V{});
+				}
+				return nullptr;
+			}
+			catch (...)
+			{
+				return std::current_exception();
+			}
+		}
+
+		template <class V>
+		struct WhenAllState
+		{
+			std::size_t remaining = 0;
+			std::vector<std::optional<TaskStorage<V>>> values;
+			std::vector<std::exception_ptr> errors;
+		};
+
+		template <class V, class Finish>
+		void RunWhenAll(std::vector<UniTask<V>> tasks, Finish finish)
+		{
+			auto state = Detail::MakeShared<WhenAllState<V>>();
+			state->remaining = tasks.size();
+			state->values.resize(tasks.size());
+			state->errors.resize(tasks.size());
+			if (tasks.empty())
+			{
+				finish(*state);
+				return;
+			}
+			ForEachCompletion(tasks, [state, finish](std::size_t index, UniTaskCore<V>* source) {
+				state->errors[index] = ReadInto<V>(source, state->values[index]);
+				if (--state->remaining == 0)
+				{
+					finish(*state);
+				}
+			});
+		}
+
+		// The first failure in argument order, or nullptr.
+		inline std::exception_ptr FirstError(const std::vector<std::exception_ptr>& errors)
+		{
+			for (const std::exception_ptr& error : errors)
+			{
+				if (error)
+				{
+					return error;
+				}
+			}
+			return nullptr;
+		}
+	}
 
 	inline UniTask<void> Detail::UniTaskStatics::WhenAll(std::vector<UniTask<void>> tasks)
 	{
 		auto core = Detail::MakeShared<UniTaskCore<void>>();
-		auto shared = Detail::MakeShared<std::vector<UniTask<void>>>(std::move(tasks));
-		auto remaining = Detail::MakeShared<std::size_t>(shared->size());
-		if (*remaining == 0)
-		{
-			core->TrySetResult();
-			return UniTask<void>{ core };
-		}
-		auto onOneCompleted = [core, shared, remaining] {
-			if (--*remaining != 0)
+		Detail::RunWhenAll<void>(std::move(tasks), [core](Detail::WhenAllState<void>& state) {
+			if (const std::exception_ptr error = Detail::FirstError(state.errors))
 			{
+				core->TrySetException(error);
 				return;
 			}
-			for (UniTask<void>& task : *shared)
-			{
-				try
-				{
-					task.GetResult();
-				}
-				catch (...)
-				{
-					core->TrySetException(std::current_exception());
-					for (UniTask<void>& other : *shared)
-					{
-						if (other.GetCore())
-						{
-							other.GetCore()->MarkObserved();
-						}
-					}
-					return;
-				}
-			}
 			core->TrySetResult();
-		};
-		for (UniTask<void>& task : *shared)
-		{
-			if (task.GetCore())
-			{
-				task.GetCore()->AddContinuation(onOneCompleted);
-			}
-			else
-			{
-				onOneCompleted();
-			}
-		}
+		});
 		return UniTask<void>{ core };
 	}
 
 	template <class V>
 	UniTask<std::vector<V>> Detail::UniTaskStatics::WhenAll(std::vector<UniTask<V>> tasks)
 	{
-		std::vector<UniTask<void>> voids;
-		voids.reserve(tasks.size());
-		for (const UniTask<V>& task : tasks)
-		{
-			voids.push_back(task.AsUniTask());
-		}
 		auto core = Detail::MakeShared<UniTaskCore<std::vector<V>>>();
-		auto all = WhenAll(std::move(voids));
-		all.GetCore() ? all.GetCore()->AddContinuation([core, all, tasks = std::move(tasks)] {
-			try
+		Detail::RunWhenAll<V>(std::move(tasks), [core](Detail::WhenAllState<V>& state) {
+			if (const std::exception_ptr error = Detail::FirstError(state.errors))
 			{
-				all.GetResult();
-				std::vector<V> results;
-				results.reserve(tasks.size());
-				for (const UniTask<V>& task : tasks)
-				{
-					results.push_back(task.GetResult());
-				}
-				core->TrySetResult(std::move(results));
+				core->TrySetException(error);
+				return;
 			}
-			catch (...)
+			std::vector<V> results;
+			results.reserve(state.values.size());
+			for (auto& value : state.values)
 			{
-				core->TrySetException(std::current_exception());
+				results.push_back(std::move(*value));
 			}
-		}) : void(core->TrySetResult({}));
+			core->TrySetResult(std::move(results));
+		});
 		return UniTask<std::vector<V>>{ core };
 	}
 
@@ -332,56 +386,71 @@ namespace R3
 		{
 			static_assert(((!std::is_void_v<Ts>) && ...), "WhenAll: mix of UniTask<> and UniTask<T> is not supported. Use AsUniTask() on the valued ones.");
 			using Result = std::tuple<Ts...>;
+			struct State
+			{
+				std::size_t remaining = sizeof...(Ts);
+				std::tuple<std::optional<Ts>...> values;
+				std::array<std::exception_ptr, sizeof...(Ts)> errors{};
+			};
 			auto core = Detail::MakeShared<UniTaskCore<Result>>();
-			auto all = WhenAll(std::vector<UniTask<void>>{ tasks.AsUniTask()... });
-			auto holder = Detail::MakeShared<std::tuple<UniTask<Ts>...>>(std::move(tasks)...);
-			all.GetCore()->AddContinuation([core, all, holder] {
-				try
+			auto state = Detail::MakeShared<State>();
+			const auto finish = [core, state] {
+				for (const std::exception_ptr& error : state->errors)
 				{
-					all.GetResult();
-					core->TrySetResult(CollectResults(*holder, std::index_sequence_for<Ts...>{}));
+					if (error)
+					{
+						core->TrySetException(error);
+						return;
+					}
 				}
-				catch (...)
-				{
-					core->TrySetException(std::current_exception());
-				}
-			});
+				core->TrySetResult(std::apply([](auto&... values) { return Result{ std::move(*values)... }; }, state->values));
+			};
+			const auto holder = std::make_tuple(std::move(tasks)...);
+			[&]<std::size_t... I>(std::index_sequence<I...>) {
+				(([&] {
+					using V = std::tuple_element_t<I, std::tuple<Ts...>>;
+					const auto onCompleted = [state, finish](UniTaskCore<V>* source) {
+						state->errors[I] = Detail::ReadInto<V>(source, std::get<I>(state->values));
+						if (--state->remaining == 0)
+						{
+							finish();
+						}
+					};
+					if (const auto& source = std::get<I>(holder).GetCore())
+					{
+						UniTaskCore<V>* raw = source.get();
+						source->AddContinuation([onCompleted, raw] { onCompleted(raw); });
+					}
+					else
+					{
+						onCompleted(nullptr);
+					}
+				}()), ...);
+			}(std::index_sequence_for<Ts...>{});
 			return UniTask<Result>{ core };
 		}
 	}
 
-	// ---- WhenAny ----
-
 	inline UniTask<int> Detail::UniTaskStatics::WhenAny(std::vector<UniTask<void>> tasks)
 	{
 		auto core = Detail::MakeShared<UniTaskCore<int>>();
-		auto shared = Detail::MakeShared<std::vector<UniTask<void>>>(std::move(tasks));
-		for (int i = 0; i < static_cast<int>(shared->size()); ++i)
-		{
-			auto onCompleted = [core, shared, i] {
-				if (core->IsCompleted())
-				{
-					return;
-				}
-				try
-				{
-					(*shared)[i].GetResult();
-					core->TrySetResult(i);
-				}
-				catch (...)
-				{
-					core->TrySetException(std::current_exception());
-				}
-			};
-			if ((*shared)[i].GetCore())
+		Detail::ForEachCompletion(tasks, [core](std::size_t index, UniTaskCore<void>* source) {
+			if (core->IsCompleted())
 			{
-				(*shared)[i].GetCore()->AddContinuation(onCompleted);
+				if (source)
+				{
+					source->MarkObserved(); // the loser's outcome is not interesting
+				}
+				return;
 			}
-			else
+			std::optional<std::monostate> slot;
+			if (const std::exception_ptr error = Detail::ReadInto<void>(source, slot))
 			{
-				onCompleted();
+				core->TrySetException(error);
+				return;
 			}
-		}
+			core->TrySetResult(static_cast<int>(index));
+		});
 		return UniTask<int>{ core };
 	}
 
@@ -389,32 +458,23 @@ namespace R3
 	UniTask<std::pair<int, V>> Detail::UniTaskStatics::WhenAny(std::vector<UniTask<V>> tasks)
 	{
 		auto core = Detail::MakeShared<UniTaskCore<std::pair<int, V>>>();
-		auto shared = Detail::MakeShared<std::vector<UniTask<V>>>(std::move(tasks));
-		for (int i = 0; i < static_cast<int>(shared->size()); ++i)
-		{
-			auto onCompleted = [core, shared, i] {
-				if (core->IsCompleted())
-				{
-					return;
-				}
-				try
-				{
-					core->TrySetResult(std::pair<int, V>{ i, (*shared)[i].GetResult() });
-				}
-				catch (...)
-				{
-					core->TrySetException(std::current_exception());
-				}
-			};
-			if ((*shared)[i].GetCore())
+		Detail::ForEachCompletion(tasks, [core](std::size_t index, UniTaskCore<V>* source) {
+			if (core->IsCompleted())
 			{
-				(*shared)[i].GetCore()->AddContinuation(onCompleted);
+				if (source)
+				{
+					source->MarkObserved();
+				}
+				return;
 			}
-			else
+			std::optional<V> slot;
+			if (const std::exception_ptr error = Detail::ReadInto<V>(source, slot))
 			{
-				onCompleted();
+				core->TrySetException(error);
+				return;
 			}
-		}
+			core->TrySetResult(std::pair<int, V>{ static_cast<int>(index), std::move(*slot) });
+		});
 		return UniTask<std::pair<int, V>>{ core };
 	}
 
@@ -430,33 +490,38 @@ namespace R3
 			static_assert(((!std::is_void_v<Ts>) && ...), "WhenAny: mix of UniTask<> and UniTask<T> is not supported. Use AsUniTask() on the valued ones.");
 			using Result = std::tuple<int, std::optional<Ts>...>;
 			auto core = Detail::MakeShared<UniTaskCore<Result>>();
-			auto holder = Detail::MakeShared<std::tuple<UniTask<Ts>...>>(std::move(tasks)...);
+			const auto holder = std::make_tuple(std::move(tasks)...);
 			[&]<std::size_t... I>(std::index_sequence<I...>) {
 				(([&] {
-					auto onCompleted = [core, holder] {
+					using V = std::tuple_element_t<I, std::tuple<Ts...>>;
+					const auto onCompleted = [core](UniTaskCore<V>* source) {
 						if (core->IsCompleted())
 						{
+							if (source)
+							{
+								source->MarkObserved();
+							}
 							return;
 						}
-						try
+						std::optional<V> slot;
+						if (const std::exception_ptr error = Detail::ReadInto<V>(source, slot))
 						{
-							Result result{};
-							std::get<0>(result) = static_cast<int>(I);
-							std::get<I + 1>(result) = std::get<I>(*holder).GetResult();
-							core->TrySetResult(std::move(result));
+							core->TrySetException(error);
+							return;
 						}
-						catch (...)
-						{
-							core->TrySetException(std::current_exception());
-						}
+						Result result{};
+						std::get<0>(result) = static_cast<int>(I);
+						std::get<I + 1>(result) = std::move(*slot);
+						core->TrySetResult(std::move(result));
 					};
-					if (std::get<I>(*holder).GetCore())
+					if (const auto& source = std::get<I>(holder).GetCore())
 					{
-						std::get<I>(*holder).GetCore()->AddContinuation(onCompleted);
+						UniTaskCore<V>* raw = source.get();
+						source->AddContinuation([onCompleted, raw] { onCompleted(raw); });
 					}
 					else
 					{
-						onCompleted();
+						onCompleted(nullptr);
 					}
 				}()), ...);
 			}(std::index_sequence_for<Ts...>{});

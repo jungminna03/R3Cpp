@@ -331,7 +331,9 @@ namespace R3
 			}
 			auto proxy = Detail::MakeShared<Core>();
 			auto registration = Detail::MakeShared<CancellationTokenRegistration>(cancellationToken.Register([proxy] { proxy->TrySetCanceled(); }));
-			m_core->AddContinuation([source = m_core, proxy, registration] {
+			// The continuation lives inside m_core: never capture m_core strongly (a task that never completes would keep itself alive).
+			Core* source = m_core.get();
+			m_core->AddContinuation([source, proxy, registration] {
 				registration->Dispose();
 				Forward(*source, *proxy);
 			});
@@ -489,7 +491,8 @@ namespace R3
 				return UniTask<void>{};
 			}
 			auto proxy = Detail::MakeShared<Detail::UniTaskCore<void>>();
-			m_core->AddContinuation([source = m_core, proxy] {
+			Core* source = m_core.get(); // see AttachExternalCancellation
+			m_core->AddContinuation([source, proxy] {
 				try
 				{
 					source->GetResult();

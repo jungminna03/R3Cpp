@@ -525,6 +525,19 @@ namespace R3
 				scope.frame->Advance();
 				return (caught == "inner" && task.IsCompleted()) ? "" : "exception lost";
 			} },
+			{ "UniTask: never-completed tasks with AttachExternalCancellation / AsUniTask / WhenAll / WhenAny / Delay are freed", +[]() -> std::string {
+				Detail::ScenarioScope scope;
+				{
+					UniTaskCompletionSource<int> never; // found in Project Arimu: a battle result still pending when the game quit
+					CancellationTokenSource cts;
+					auto attached = never.Task().AttachExternalCancellation(cts.Token());
+					auto asVoid = never.Task().AsUniTask();
+					auto all = UniTask<>::WhenAll(std::vector<UniTask<int>>{ never.Task() });
+					auto any = UniTask<>::WhenAny(std::vector<UniTask<int>>{ never.Task() });
+					auto delay = UniTask<>::Delay(TimeSpan{ 100.0 });
+				}
+				return ""; // the leak check around the scenario does the real work
+			} },
 			{ "FirstAsync: cancellation unsubscribes", +[]() -> std::string {
 				Subject<int> subject;
 				CancellationTokenSource cts;
