@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(R3Cpp
-    VERSION 0.1.0
+    VERSION 0.1.1
     DESCRIPTION "C++ port of Cysharp/R3 (Reactive Extensions) with UniTask-style async, for single-threaded game loops"
     HOMEPAGE_URL "https://github.com/jungminna03/R3Cpp"
     LANGUAGES CXX)

@@ -6,12 +6,16 @@
 //
 //   void Main()
 //   {
-//       R3::Siv3D::Setup();                 // frame + time providers for R3 / UniTask
-//       while (System::Update())
+//       R3::Siv3D::Setup();                 // frame + time providers for R3 / UniTask, diagnostics
 //       {
-//           R3::Siv3D::Update();            // once per frame: time += Scene::DeltaTime(), then one frame
-//           ...
+//           Game game;
+//           while (System::Update())
+//           {
+//               R3::Siv3D::Update();        // once per frame: time += Scene::DeltaTime(), then one frame
+//               ...
+//           }
 //       }
+//       R3::Siv3D::Shutdown();              // release providers, write the diagnostics report
 //   }
 #pragma once
 
@@ -54,6 +58,17 @@ namespace R3::Siv3D
 		}
 		providers.timeProvider->Advance(TimeSpan{ s3d::Scene::DeltaTime() });
 		providers.frameProvider->Advance();
+	}
+
+	// Call once when the game ends (after your game objects are destroyed): releases the providers and everything they still
+	// hold (disposed frame work waiting for its next frame, pending timers), then writes the diagnostics report.
+	// This makes the report's leak check exact: whatever is still alive afterwards is really leaked.
+	inline void Shutdown()
+	{
+		ObservableSystem::DefaultFrameProvider(nullptr);
+		ObservableSystem::DefaultTimeProvider(nullptr);
+		GetProviders() = Providers{};
+		Diagnostics::Stop();
 	}
 
 	// Emits every frame in which input.down() is true. Works with s3d::Input and s3d::InputGroup.

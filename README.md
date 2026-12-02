@@ -75,7 +75,7 @@ Full rules: [docs/API_MAPPING.md](docs/API_MAPPING.md).
 include(FetchContent)
 FetchContent_Declare(R3Cpp
     GIT_REPOSITORY https://github.com/jungminna03/R3Cpp.git
-    GIT_TAG        v0.1.0)
+    GIT_TAG        v0.1.1)
 FetchContent_MakeAvailable(R3Cpp)
 target_link_libraries(YourGame PRIVATE R3Cpp::R3Cpp)
 ```
@@ -113,6 +113,7 @@ void Main()
         R3::Siv3D::Update();            // time += Scene::DeltaTime(), then one frame
         ...
     }
+    R3::Siv3D::Shutdown();              // release providers, write the report
 }
 ```
 

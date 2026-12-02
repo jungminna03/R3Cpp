@@ -124,7 +124,7 @@ namespace R3::Detail
 			{ u8"objects still alive at report time (leaks if the owners are already gone)", u8"개가 리포트 시점에 살아 있음 (주인이 이미 사라졌다면 누수)", u8"個がレポート時点で生存中 (所有者が既に無いならリーク)" },
 
 			{ u8"[2] Memory (R3 objects only, exact bytes incl. shared_ptr control blocks)", u8"[2] 메모리 (R3 객체만, shared_ptr 제어 블록 포함 정확한 바이트)", u8"[2] メモリ (R3 オブジェクトのみ、shared_ptr 制御ブロック込みの正確なバイト数)" },
-			{ u8"Peak includes the self-check / benchmark at Start() only if they ran before the game objects.", u8"최대값에는 Start()의 자체 점검 · 벤치마크 사용분은 빠져 있음.", u8"ピーク値には Start() のセルフチェック・ベンチマーク分は含まれません。" },
+			{ u8"Peaks do not include the self-check / benchmark run at Start().", u8"최대값에는 Start()의 자체 점검 · 벤치마크 사용분은 빠져 있음.", u8"ピーク値には Start() のセルフチェック・ベンチマーク分は含まれません。" },
 			{ u8"Category", u8"종류", u8"種類" },
 			{ u8"Alive", u8"지금", u8"現在" },
 			{ u8"Peak", u8"최대", u8"ピーク" },

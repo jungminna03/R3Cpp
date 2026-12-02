@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <queue>
 #include <vector>
 #include "R3/Disposable.hpp"
 #include "R3/Exceptions.hpp"
@@ -100,39 +101,29 @@ namespace R3
 			Detail::ScopedTiming timing{ &Detail::DiagnosticsState::timeAdvances };
 			std::int64_t fired = 0;
 
-			while (true)
+			// Earliest due first (ties: the order the timers were scheduled). Stale heap entries are skipped by version.
+			while (!m_queue.empty() && m_queue.top().dueTicks <= target)
 			{
-				// Earliest due timer at or before the target time.
-				std::shared_ptr<ManualTimer> next;
-				for (const std::weak_ptr<ManualTimer>& weak : m_timers)
+				const QueueEntry entry = m_queue.top();
+				m_queue.pop();
+				const auto timer = entry.timer.lock();
+				if (!timer || !timer->m_active || timer->m_version != entry.version)
 				{
-					const auto timer = weak.lock();
-					if (!timer || !timer->m_active || timer->m_dueTicks > target)
-					{
-						continue;
-					}
-					if (!next || timer->m_dueTicks < next->m_dueTicks
-						|| (timer->m_dueTicks == next->m_dueTicks && timer->m_order < next->m_order))
-					{
-						next = timer;
-					}
-				}
-				if (!next)
-				{
-					break;
+					continue;
 				}
 
-				m_now = (std::max)(m_now, next->m_dueTicks);
-				if (next->m_periodTicks > 0)
+				m_now = (std::max)(m_now, entry.dueTicks);
+				if (timer->m_periodTicks > 0)
 				{
-					next->m_dueTicks += next->m_periodTicks;
+					timer->m_dueTicks += timer->m_periodTicks;
+					Schedule(*timer, timer);
 				}
 				else
 				{
-					next->m_active = false;
+					timer->m_active = false;
 				}
 				++fired;
-				next->Fire();
+				timer->Fire();
 			}
 			timing.SetItems(fired);
 			m_now = target;
@@ -150,7 +141,7 @@ namespace R3
 		}
 
 	private:
-		class ManualTimer final : public ITimer
+		class ManualTimer final : public ITimer, public std::enable_shared_from_this<ManualTimer>
 		{
 		public:
 			ManualTimer(ManualTimeProvider& provider, std::function<void()> callback)
@@ -163,6 +154,7 @@ namespace R3
 					return false;
 				}
 				m_order = m_provider->m_nextOrder++;
+				++m_version; // older heap entries of this timer become stale
 				if (dueTime.count() < 0)
 				{
 					m_active = false;
@@ -171,6 +163,7 @@ namespace R3
 				m_active = true;
 				m_dueTicks = m_provider->m_now + ToTicks(dueTime);
 				m_periodTicks = (period.count() <= 0) ? 0 : (std::max<std::int64_t>)(1, ToTicks(period));
+				m_provider->Schedule(*this, std::static_pointer_cast<ManualTimer>(shared_from_this()));
 				return true;
 			}
 
@@ -196,6 +189,7 @@ namespace R3
 			std::int64_t m_dueTicks = 0;
 			std::int64_t m_periodTicks = 0;
 			std::uint64_t m_order = 0;
+			std::uint64_t m_version = 0;
 			bool m_active = false;
 			bool m_disposed = false;
 		};
@@ -213,9 +207,29 @@ namespace R3
 			});
 		}
 
+		struct QueueEntry
+		{
+			std::int64_t dueTicks;
+			std::uint64_t order;
+			std::uint64_t version;
+			std::weak_ptr<ManualTimer> timer;
+
+			// std::priority_queue is a max-heap: "greater" puts the earliest on top.
+			friend bool operator<(const QueueEntry& a, const QueueEntry& b) noexcept
+			{
+				return a.dueTicks != b.dueTicks ? a.dueTicks > b.dueTicks : a.order > b.order;
+			}
+		};
+
+		void Schedule(const ManualTimer& timer, std::weak_ptr<ManualTimer> weak)
+		{
+			m_queue.push(QueueEntry{ timer.m_dueTicks, timer.m_order, timer.m_version, std::move(weak) });
+		}
+
 		std::int64_t m_now = 0;
 		std::uint64_t m_nextOrder = 0;
 		std::vector<std::weak_ptr<ManualTimer>> m_timers;
+		std::priority_queue<QueueEntry> m_queue;
 	};
 
 	using FakeTimeProvider = ManualTimeProvider;
