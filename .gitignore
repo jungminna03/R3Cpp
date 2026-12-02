@@ -1,0 +1,8 @@
+build/
+cmake-build-*/
+.idea/
+.vs/
+out/
+*.user
+R3CppReport*.txt
+R3CppBenchmarkHistory*.txt

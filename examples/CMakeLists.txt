@@ -1,0 +1,5 @@
+add_executable(R3CppExampleConsole console/main.cpp)
+target_link_libraries(R3CppExampleConsole PRIVATE R3Cpp::R3Cpp)
+if(MSVC)
+    target_compile_options(R3CppExampleConsole PRIVATE /W4 /permissive- /utf-8)
+endif()

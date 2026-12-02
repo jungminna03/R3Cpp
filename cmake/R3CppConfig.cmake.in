@@ -1,0 +1,4 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/R3CppTargets.cmake")
+check_required_components(R3Cpp)
