@@ -10,11 +10,11 @@
 
 ## 作った理由
 
-R3 + UniTask の上に **exe-unity-framework** という Unity 用フレームワークを作る中で、この構造なら小規模なゲームをとても速く作れると分かりました。
-ゲームの流れは `await` で上から下へ書き、入力はリアクティブストリームとして受け取って値に変え、選べばいいのです。
+小規模なゲームを素早く作れる Unity 用フレームワーク **[exe-unity-framework](https://github.com/jungminna03/exe-unity-framework)** を R3 + UniTask の上に作りました。
+素早く作れるのは構造のおかげです。ゲームの流れは `await` で上から下へ書き、入力はリアクティブストリームとして受け取って値に変え、選べばいいのです。
 
 同じやり方で C++([Siv3D](https://github.com/Siv3D/OpenSiv3D))でもゲームを作りたかったのですが、C++ にはゲームループで動く UniTask のような非同期ライブラリがありませんでした。
-そこで AI の力を借りて R3 と UniTask のモデルを C++ で自作し、それを土台に exe-unity-framework の C++ 版を作っています。
+そこで AI の力を借りて R3 と UniTask のモデルを C++ で自作し、exe-unity-framework の C++ 版を作ろうとしています。
 
 ## 使い方
 

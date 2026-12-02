@@ -19,8 +19,9 @@ Public repository (github.com/jungminna03/R3Cpp). Developed together with the ow
   Other tests (the doctest unit tests) may be skipped when there is no time, but these two never.
 - When a bug is found while using R3Cpp in a game, add a self-check scenario to `Diagnostics::RunSelfCheck()` that would have caught it.
 - Keep `README.md` (English), `README.ko.md`, `README.ja.md` in sync. The "why" section must keep its meaning:
-  exe-unity-framework (Unity, R3 + UniTask) showed that this structure makes small games fast to build; C++ had no UniTask-like
-  async library, so R3 and the UniTask model were implemented in C++ with AI help, to make a C++ version of exe-unity-framework.
+  the owner made exe-unity-framework (https://github.com/jungminna03/exe-unity-framework), a Unity framework (R3 + UniTask) for building small games quickly;
+  C++ had no UniTask-like async library, so R3 and the UniTask model were implemented in C++ with AI help, to make a C++
+  version of exe-unity-framework.
 - Credit Cysharp (R3, UniTask) and keep their MIT notices in `LICENSE`.
 
 ## Layout

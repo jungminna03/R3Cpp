@@ -10,13 +10,13 @@ Header-only. Same names and behavior as R3, so C# code translates line by line.
 
 ## Why I made this
 
-While building **exe-unity-framework** — my Unity framework built on R3 + UniTask — I found that its structure
-lets me build small games very quickly: the game flow is written top to bottom with `await`, and input arrives as
-reactive streams that you turn into values and pick from.
+I made **[exe-unity-framework](https://github.com/jungminna03/exe-unity-framework)**, a Unity framework for building small games quickly, on top of R3 + UniTask.
+What makes it fast is its structure: the game flow is written top to bottom with `await`, and input arrives as reactive
+streams that you turn into values and pick from.
 
-I wanted to make games in C++ (with [Siv3D](https://github.com/Siv3D/OpenSiv3D)) the same way, but C++ had no async
-library like UniTask that is driven by a game loop. So I implemented R3 and the UniTask model in C++ myself, with the
-help of AI, as the base for a C++ version of exe-unity-framework.
+I wanted to make games in C++ ([Siv3D](https://github.com/Siv3D/OpenSiv3D)) the same way, but C++ had no async library
+like UniTask that runs on a game loop. So I implemented R3 and the UniTask model in C++ myself, with the help of AI,
+to build a C++ version of exe-unity-framework.
 
 ## What it looks like
 

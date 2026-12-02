@@ -10,11 +10,11 @@
 
 ## 만든 이유
 
-R3 + UniTask 위에 **exe-unity-framework**라는 Unity 프레임워크를 만들면서, 이 구조가 소규모 게임을 아주 빠르게 만들 수 있게 해 준다는 걸 알게 됐습니다.
-게임 흐름은 `await`로 위에서 아래로 쓰고, 입력은 리액티브 스트림으로 받아서 값으로 바꾸고 고르면 됩니다.
+소규모 게임을 빠르게 만들 수 있는 Unity 프레임워크 **[exe-unity-framework](https://github.com/jungminna03/exe-unity-framework)**를 R3 + UniTask 위에 만들었습니다.
+빠르게 만들 수 있는 건 구조 덕분입니다. 게임 흐름은 `await`로 위에서 아래로 쓰고, 입력은 리액티브 스트림으로 받아서 값으로 바꾸고 고르면 됩니다.
 
 같은 방식으로 C++([Siv3D](https://github.com/Siv3D/OpenSiv3D))에서도 게임을 만들고 싶었지만, C++에는 게임 루프로 돌아가는 UniTask 같은 비동기 라이브러리가 없었습니다.
-그래서 AI의 도움을 받아 R3와 UniTask 모델을 C++로 직접 구현했고, 이것을 바탕으로 exe-unity-framework의 C++판을 만들고 있습니다.
+그래서 AI의 도움을 받아 R3와 UniTask 모델을 C++로 직접 구현해서, exe-unity-framework의 C++판을 만들려고 합니다.
 
 ## 이렇게 씁니다
 
